@@ -255,7 +255,7 @@ const ERR = {
   invalid: "Bunday kod topilmadi. Kodni tekshirib qayta kiriting.", used: "Bu kod boshqa Telegram akkauntga biriktirilgan.",
   revoked: "Bu kod bekor qilingan.", other_device: "Bu kod boshqa telefonda faollashtirilgan. O‘qituvchingizga murojaat qiling.",
   no_device: "Qurilmani aniqlab bo‘lmadi. Ilovani qayta oching.", empty: "Kodni kiriting.", not_telegram: "Ilovani Telegram ichida oching.",
-  server_not_configured: "Server hali sozlanmagan.", not_teacher: "Bu bo‘lim faqat o‘qituvchi uchun.", no_questions: "Faylda to‘g‘ri javobi ko‘rsatilgan savollar topilmadi.", no_group: "O‘qituvchi topilmadi.", empty_name: "Ismni kiriting.", no_topic: "Mavzu topilmadi."
+  server_not_configured: "Server hali sozlanmagan.", not_teacher: "Bu bo‘lim faqat o‘qituvchi uchun.", no_questions: "Faylda to‘g‘ri javobi ko‘rsatilgan savollar topilmadi."
 };
 
 /* ---------- SIRO TA'LIM: test fayldan savollarni avtomatik o‘qish (docx / xlsx / pdf / txt) ---------- */
@@ -484,10 +484,9 @@ async function importFile(file){
   }
   const name = file.name.replace(/\.[^.]+$/, "").replace(/[_]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 100) || "Yangi mavzu";
   try {
-    const adm = route.name === "group" && AG;
-    const j = await api(adm ? { action: "en_admin_add_topic", group: AG.id, name, rows: r.good } : { action: "en_add_topic", name, rows: r.good });
+    const j = await api({ action: "en_add_topic", name, rows: r.good });
     if (!j.ok) { IMPMSG = { ok: false, text: ERR[j.error] || "Saqlab bo‘lmadi. Qayta urinib ko‘ring." }; render(); return; }
-    if (adm) AG = j.group; else setState(j);
+    setState(j);
     IMPMSG = { ok: true, text: "«" + name + "» mavzusi qo‘shildi: " + j.added + " ta savol. Mavzu o‘quvchilarga ochiq." + (r.noAns.length ? " " + r.noAns.length + " ta savolda to‘g‘ri javob topilmagani uchun ular qo‘shilmadi." : "") };
   } catch(e) { IMPMSG = { ok: false, text: "Internet bilan muammo. Qayta urinib ko‘ring." }; }
   render();
@@ -500,13 +499,11 @@ let route = { name: "boot" };
 let J = null, jLoading = false;    // teacher journal
 try { ST = JSON.parse(ls.get("en_state") || "null"); } catch(e){}
 const isT = () => ST && ST.role === "teacher";
-const isA = () => ST && ST.role === "admin";
-let AG = null, agLoading = false;   // admin: opened teacher folder
 const qOf = id => ST.q.filter(x => x.t === id);
 const topic = id => ST.topics.find(t => t.id === id);
 
 function setState(j){
-  ST = { role: j.role, fio: j.fio, topics: j.topics || [], q: j.q || [], my: j.my || {}, teachers: j.teachers || [] };
+  ST = { role: j.role, fio: j.fio, topics: j.topics || [], q: j.q || [], my: j.my || {} };
   ls.set("en_state", JSON.stringify(ST));
 }
 async function refresh(){
@@ -528,8 +525,7 @@ function back(){
     try { if (tg && tg.showConfirm && tg.isVersionAtLeast("6.2")) return tg.showConfirm("Testdan chiqasizmi? Natija saqlanmaydi.", leave); } catch(e){}
     return leave(confirm("Testdan chiqasizmi? Natija saqlanmaydi."));
   }
-  if (route.name === "journal") return go(route.group ? { name: "group", group: route.group } : { name: "panel" });
-  if (route.name === "group") { AG = null; return go({ name: "home" }); }
+  if (route.name === "journal") return go({ name: "panel" });
   go({ name: "home" });
 }
 function tgBack(){
@@ -543,8 +539,7 @@ function render(){
   $app.innerHTML = r === "boot" ? `<div class="empty"><div class="big">⏳</div>Yuklanmoqda…</div>`
     : r === "fail" ? `<div class="empty"><div class="big">📡</div>${esc(ERR[route.err] || "Server bilan bog‘lanib bo‘lmadi. Internetni tekshirib, ilovani qayta oching.")}<br><br><button class="btn pri" data-a="retry">Qayta urinish</button></div>`
     : r === "unlock" ? vUnlock()
-    : r === "home" ? (isA() ? vAdmin() : vHome())
-    : r === "group" ? vGroup()
+    : r === "home" ? vHome()
     : r === "quiz" ? vQuiz()
     : r === "result" ? vResult()
     : r === "panel" ? vPanel()
@@ -706,86 +701,8 @@ function vJournal(){
 }
 async function loadJournal(){
   if (jLoading) return; jLoading = true;
-  try { const j = await api(route.group ? { action: "en_admin_journal", group: route.group } : { action: "en_journal" }); if (j.ok) J = j.journal; else toast(ERR[j.error] || "Xatolik"); } catch(e){ toast("Internet bilan muammo"); }
+  try { const j = await api({ action: "en_journal" }); if (j.ok) J = j.journal; else toast(ERR[j.error] || "Xatolik"); } catch(e){ toast("Internet bilan muammo"); }
   jLoading = false; if (route.name === "journal") render();
-}
-
-
-/* ---------- admin: dasturchi paneli ---------- */
-function vAdmin(){
-  const ts = ST.teachers || [];
-  const rows = ts.map(t => `<button class="tc" data-a="group" data-g="${esc(t.id)}"><div class="tc1"><b>📁 ${esc(t.name)}</b><span class="chev">›</span></div>
-    <small>${t.students} ta o‘quvchi · ${t.topics} ta mavzu · ${t.free} ta bo‘sh kod</small></button>`).join("");
-  return `<div class="fade"><div class="top"><img class="toplogo" src="${LOGO}" alt="SIRO TA’LIM"><div class="hello"><small>Dasturchi paneli</small><b>SIRO TA’LIM</b><span class="sub">Barcha o‘qituvchilar</span></div></div>
-  <div class="card"><button class="li" data-a="newteacher"><span class="ic">➕</span><span><b>Yangi o‘qituvchi</b><small>Papka va o‘qituvchi kodi yaratiladi</small></span><span class="chev">›</span></button></div>
-  <div class="sec"><h3>O‘qituvchilar</h3><span>${ts.length}</span></div>
-  ${ts.length ? `<div class="tcs">${rows}</div>` : `<div class="empty"><div class="big">📁</div>Hali o‘qituvchi yo‘q.</div>`}
-  <div style="text-align:center;margin:18px 0"><button class="btn ghost" data-a="reload">↻ Yangilash</button></div></div>`;
-}
-async function openGroup(g){
-  AG = null; IMPMSG = null; go({ name: "group", group: g });
-  if (agLoading) return; agLoading = true;
-  try { const j = await api({ action: "en_admin_group", group: g }); if (j.ok) AG = j.group; else { toast(ERR[j.error] || "Xatolik"); go({ name: "home" }); } }
-  catch(e){ toast("Internet bilan muammo"); }
-  agLoading = false; if (route.name === "group") render();
-}
-function vGroup(){
-  const head = (t, s) => `<div class="qhead"><div class="qh1"><button class="iconbtn" data-a="back">‹</button><div class="t"><b>${esc(t)}</b><small>${esc(s || "")}</small></div><button class="iconbtn" data-a="rename" aria-label="Nomini o‘zgartirish">✎</button></div></div>`;
-  if (!AG) return head("Yuklanmoqda…") + `<div class="empty">⏳</div>`;
-  const tps = AG.topics.map(t => `<div class="tg"><div><b>${esc(t.name)}</b><small>${t.n} ta savol</small></div>
-    <button class="iconbtn" data-a="deltopic" data-t="${esc(t.id)}" aria-label="O‘chirish" style="width:36px;height:36px">🗑</button>
-    <button class="sw ${t.open ? "on" : ""}" data-a="atoggle" data-t="${esc(t.id)}"><i></i></button></div>`).join("");
-  const T = AG.codes.filter(c => c.role === "teacher"), S = AG.codes.filter(c => c.role === "student");
-  const crow = c => `<div class="tg"><div><b style="font-family:ui-monospace,monospace">${esc(c.code)}</b><small>${!c.active ? "bekor qilingan" : c.used ? esc(c.fio || "—") + (c.phone ? " · " + esc(c.phone) : "") : "bo‘sh"}</small></div>
-    ${c.active && !c.used ? `<button class="btn ghost" data-a="copy" data-c="${esc(c.code)}" style="padding:8px 12px;font-size:13px">Nusxa</button>` : ""}</div>`;
-  const free = S.filter(c => c.active && !c.used).length;
-  return `<div class="fade">${head("📁 " + AG.name, S.filter(c => c.used).length + " ta o‘quvchi · " + AG.topics.length + " ta mavzu")}
-  <div class="card"><label class="li" for="impf" style="cursor:pointer"><span class="ic">📥</span><span><b>Yangi mavzu qo‘shish</b><small>Word, PDF yoki Excel — shu o‘qituvchi papkasiga</small></span><span class="chev">›</span></label>
-  <input type="file" id="impf" accept=".docx,.xlsx,.pdf,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain" style="display:none"></div>
-  ${IMPMSG ? `<div class="card impmsg ${IMPMSG.busy ? "busy" : IMPMSG.ok ? "ok" : "bad"}">${IMPMSG.busy ? "⏳ " : IMPMSG.ok ? "✅ " : "⚠️ "}${esc(IMPMSG.text)}</div>` : ""}
-  <div class="card"><button class="li" data-a="ajournal"><span class="ic">📊</span><span><b>Natijalar jurnali</b><small>Shu o‘qituvchi o‘quvchilari</small></span><span class="chev">›</span></button></div>
-  <div class="sec"><h3>Mavzular</h3><span>ochish / yopish</span></div>
-  <div class="card" style="padding:4px 16px">${tps || `<p class="muted">Hali mavzu yo‘q.</p>`}</div>
-  <div class="sec"><h3>Kodlar</h3><span>${free} ta bo‘sh</span></div>
-  <div class="card" style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn pri" data-a="mkcodes" data-r="student" style="flex:1">+ O‘quvchi kodlari</button><button class="btn ghost" data-a="mkcodes" data-r="teacher">+ O‘qituvchi kodi</button></div>
-  <div class="card" style="padding:4px 16px"><p class="muted" style="margin:10px 0 0">O‘qituvchi</p>${T.map(crow).join("") || `<p class="muted">—</p>`}
-  <p class="muted" style="margin:14px 0 0">O‘quvchilar</p>${S.map(crow).join("") || `<p class="muted">Hali kod yo‘q.</p>`}</div></div>`;
-}
-function askText(title, ph, val, cb){
-  sheet(`<h3 style="margin:0 0 12px">${esc(title)}</h3><input class="inp" id="askv" placeholder="${esc(ph)}" value="${esc(val || "")}"><div style="display:flex;gap:10px;margin-top:14px"><button class="btn ghost" data-a="askno" style="flex:1">Bekor</button><button class="btn pri" data-a="askok" style="flex:1">Saqlash</button></div>`);
-  ASKCB = cb; setTimeout(() => { const i = document.getElementById("askv"); i && i.focus(); }, 50);
-}
-let ASKCB = null;
-function confirmBox(text, cb){ try { if (tg && tg.showConfirm && tg.isVersionAtLeast("6.2")) return tg.showConfirm(text, cb); } catch(e){} cb(confirm(text)); }
-async function adminCall(body, okMsg){
-  try { const j = await api(body); if (!j.ok) { toast(ERR[j.error] || "Xatolik"); return null; }
-    if (j.group) AG = j.group; if (j.teachers) ST.teachers = j.teachers; if (okMsg) toast(okMsg); render(); return j; }
-  catch(e){ toast("Internet bilan muammo"); return null; }
-}
-function showCodes(codes, who){
-  sheet(`<h3 style="margin:0 0 6px">Yangi kodlar</h3><p class="muted" style="margin:0 0 12px">${esc(who)}</p>
-  <textarea class="inp" id="codesta" rows="${Math.min(10, codes.length + 1)}" readonly style="font-family:ui-monospace,monospace">${esc(codes.join("\n"))}</textarea>
-  <div style="display:flex;gap:10px;margin-top:14px"><button class="btn ghost" data-a="askno" style="flex:1">Yopish</button><button class="btn pri" data-a="copyall" style="flex:1">Hammasini nusxalash</button></div>`);
-}
-function copyText(t){ try { navigator.clipboard.writeText(t).then(() => toast("Nusxa olindi"), () => fallbackCopy(t)); } catch(e){ fallbackCopy(t); } }
-function fallbackCopy(t){ const a = document.createElement("textarea"); a.value = t; document.body.appendChild(a); a.select(); try { document.execCommand("copy"); toast("Nusxa olindi"); } catch(e){} a.remove(); }
-function adminClick(a, b){
-  if (a === "group") return openGroup(b.dataset.g), true;
-  if (a === "newteacher") return askText("Yangi o‘qituvchi", "Familiya va ism", "", async name => {
-    const j = await adminCall({ action: "en_admin_new_teacher", name });
-    if (j) showCodes(j.codes, name + " — o‘qituvchi kodi (o‘zi kiradi)"); }), true;
-  if (a === "rename" && AG) return askText("Papka nomi", "Familiya va ism", AG.name, name => adminCall({ action: "en_admin_rename", group: AG.id, name }, "Saqlandi")), true;
-  if (a === "atoggle" && AG) { const t = AG.topics.find(x => x.id === b.dataset.t); if (t) { t.open = !t.open; render(); adminCall({ action: "en_admin_toggle", group: AG.id, topic: t.id, open: t.open }, t.open ? "Mavzu ochildi" : "Mavzu yopildi"); } return true; }
-  if (a === "deltopic" && AG) { const t = AG.topics.find(x => x.id === b.dataset.t); if (t) confirmBox("«" + t.name + "» mavzusi va uning " + t.n + " ta savoli o‘chirilsinmi? Bu qaytarib bo‘lmaydi.", ok => { if (ok) adminCall({ action: "en_admin_delete_topic", group: AG.id, topic: t.id }, "Mavzu o‘chirildi"); }); return true; }
-  if (a === "mkcodes" && AG) { const tch = b.dataset.r === "teacher";
-    if (tch) { adminCall({ action: "en_admin_codes", group: AG.id, n: 1, role: "teacher" }).then(j => j && showCodes(j.codes, AG.name + " — o‘qituvchi kodi")); return true; }
-    return askText("Nechta o‘quvchi kodi?", "1–50", "10", async v => { const j = await adminCall({ action: "en_admin_codes", group: AG.id, n: parseInt(v, 10) || 1, role: "student" }); if (j) showCodes(j.codes, AG.name + " — o‘quvchi kodlari"); }), true; }
-  if (a === "ajournal" && AG) { J = null; return go({ name: "journal", group: AG.id }), true; }
-  if (a === "copy") return copyText(b.dataset.c), true;
-  if (a === "copyall") { const ta = document.getElementById("codesta"); if (ta) copyText(ta.value); return true; }
-  if (a === "askno") return closeSheet(), true;
-  if (a === "askok") { const v = (document.getElementById("askv") || {}).value || ""; if (!v.trim()) return toast("Kiriting"), true; const cb = ASKCB; closeSheet(); cb && cb(v.trim()); return true; }
-  return false;
 }
 
 /* ---------- sheet + toast ---------- */
@@ -798,7 +715,6 @@ document.addEventListener("toggle", e => { if (e.target.classList && e.target.cl
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-a]"); if (!b) return;
   const a = b.dataset.a;
-  if (adminClick(a, b)) return;
   if (a === "unlock") return doUnlock();
   if (a === "retry" || a === "reload") { if (a === "reload") toast("Yangilanmoqda…"); return refresh(); }
   if (a === "topic") { hap(); return topicSheet(b.dataset.t); }
