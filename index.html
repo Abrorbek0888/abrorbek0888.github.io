@@ -252,10 +252,11 @@ async function doUnlock(){
   btn.disabled = false; btn.textContent = "Ochish";
 }
 async function recheckAccess(){
-  if (DEMO || !API_URL || !tg || !tg.initData) return;
+  if (!API_URL || !tg || !tg.initData) return;
   try {
     const j = await apiPost({ action: "data" });
-    if (j && j.ok && j.data){ const s = JSON.stringify(j.data); if (s !== ls.get("full")) ls.set("full", s); }
+    if (j && j.ok && j.data){ const s = JSON.stringify(j.data); if (s !== ls.get("full")) { ls.set("full", s); if (DEMO) { toast("To‘liq versiya tiklandi"); setTimeout(() => location.reload(), 800); } } }
+    else if (DEMO) return;
     else if (j && (j.error === "no_access" || j.error === "other_device")){
       ls.del("full");
       toast(j.error === "other_device" ? "Kod boshqa qurilmaga biriktirilgan. Admin bilan bog‘laning." : "To‘liq versiyaga ruxsat bekor qilingan");
