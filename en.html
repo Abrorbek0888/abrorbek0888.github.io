@@ -192,6 +192,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;paddin
 .jt td{border-top:1px solid var(--line);padding:9px 8px;text-align:center;font-weight:800}
 .jt td small{display:block;color:var(--muted);font-weight:600;font-size:11px}
 .jt td.g{color:var(--ok)}.jt td.y{color:#9A6200}.jt td.r{color:var(--bad)}.jt td.nil{color:#B8C4C1}
+.impmsg{font-weight:600;font-size:14.5px;line-height:1.45}.impmsg.ok{background:var(--okl)}.impmsg.bad{background:var(--badl)}.impmsg.busy{background:var(--warnl)}
 .muted{color:var(--muted);font-weight:600}
 .brandlogo{width:112px;height:112px;display:block;margin:6px auto 10px;object-fit:contain}
 .login h1{text-align:center}
@@ -254,8 +255,243 @@ const ERR = {
   invalid: "Bunday kod topilmadi. Kodni tekshirib qayta kiriting.", used: "Bu kod boshqa Telegram akkauntga biriktirilgan.",
   revoked: "Bu kod bekor qilingan.", other_device: "Bu kod boshqa telefonda faollashtirilgan. O‘qituvchingizga murojaat qiling.",
   no_device: "Qurilmani aniqlab bo‘lmadi. Ilovani qayta oching.", empty: "Kodni kiriting.", not_telegram: "Ilovani Telegram ichida oching.",
-  server_not_configured: "Server hali sozlanmagan.", not_teacher: "Bu bo‘lim faqat o‘qituvchi uchun."
+  server_not_configured: "Server hali sozlanmagan.", not_teacher: "Bu bo‘lim faqat o‘qituvchi uchun.", no_questions: "Faylda to‘g‘ri javobi ko‘rsatilgan savollar topilmadi."
 };
+
+/* ---------- SIRO TA'LIM: test fayldan savollarni avtomatik o‘qish (docx / xlsx / pdf / txt) ---------- */
+const IMP = (() => {
+  const LET = ["A", "B", "C", "D"];
+  const clean = s => String(s == null ? "" : s).replace(/ /g, " ").replace(/[ \t]+/g, " ").trim();
+
+  /* --- zip (docx/xlsx) --- */
+  async function unzip(buf, inflateRaw) {
+    const u = new Uint8Array(buf), dv = new DataView(u.buffer, u.byteOffset, u.byteLength), out = {};
+    let e = u.length - 22; while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+    if (e < 0) throw new Error("zip");
+    let p = dv.getUint32(e + 16, true); const n = dv.getUint16(e + 10, true);
+    for (let i = 0; i < n; i++) {
+      const meth = dv.getUint16(p + 10, true), csz = dv.getUint32(p + 20, true), fl = dv.getUint16(p + 28, true),
+            xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+      const name = new TextDecoder().decode(u.subarray(p + 46, p + 46 + fl));
+      p += 46 + fl + xl + cl;
+      if (!/^(word\/document\.xml|xl\/sharedStrings\.xml|xl\/worksheets\/sheet1\.xml)$/.test(name)) continue;
+      const lo = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true);
+      const data = u.subarray(lo, lo + csz);
+      out[name] = new TextDecoder().decode(meth === 0 ? data : await inflateRaw(data));
+    }
+    return out;
+  }
+  const unxml = s => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (m, c) => String.fromCharCode(+c)).replace(/&amp;/g, "&");
+
+  /* docx: paragraphs (with a "marked" flag: bold/highlight/colour/underline on the text) + tables */
+  function docx(xml) {
+    const body = xml.replace(/<w:tbl>[\s\S]*?<\/w:tbl>/g, m => "\u0001" + m.length);
+    const tables = [...xml.matchAll(/<w:tbl>[\s\S]*?<\/w:tbl>/g)].map(m => [...m[0].matchAll(/<w:tr[ >][\s\S]*?<\/w:tr>/g)]
+      .map(r => [...r[0].matchAll(/<w:tc>[\s\S]*?<\/w:tc>/g)].map(c => para(c[0]).t)));
+    const lines = [...xml.replace(/<w:tbl>[\s\S]*?<\/w:tbl>/g, "").matchAll(/<w:p[ >][\s\S]*?<\/w:p>/g)].map(m => para(m[0]));
+    return { lines, tables };
+  }
+  function para(px) {
+    let t = "", marked = 0, plain = 0;
+    for (const r of px.matchAll(/<w:r[ >][\s\S]*?<\/w:r>/g)) {
+      const txt = unxml([...r[0].matchAll(/<w:t[^>]*>([^<]*)<\/w:t>|<w:tab\/>/g)].map(x => x[1] == null ? " " : x[1]).join(""));
+      if (!txt.trim()) { t += txt; continue; }
+      const pr = (r[0].match(/<w:rPr>[\s\S]*?<\/w:rPr>/) || [""])[0];
+      const m = /<w:highlight /.test(pr) || /<w:shd [^>]*w:fill="(?!auto|FFFFFF)/i.test(pr) || /<w:u w:val="(?!none)/.test(pr) ||
+                /<w:color w:val="(?!000000|auto)[0-9A-F]{6}"/i.test(pr) || /<w:b\/>|<w:b w:val="(1|true)"/.test(pr);
+      if (m) marked += txt.length; else plain += txt.length;
+      t += txt;
+    }
+    return { t: clean(t), marked: marked > 0 && marked >= plain };
+  }
+
+  /* xlsx: first sheet → rows of cell strings */
+  function xlsx(files) {
+    const ss = [...(files["xl/sharedStrings.xml"] || "").matchAll(/<si>([\s\S]*?)<\/si>/g)]
+      .map(m => unxml([...m[1].matchAll(/<t[^>]*>([^<]*)<\/t>/g)].map(x => x[1]).join("")));
+    const rows = [];
+    for (const r of (files["xl/worksheets/sheet1.xml"] || "").matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)) {
+      const row = [];
+      for (const c of r[1].matchAll(/<c r="([A-Z]+)\d+"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+        const col = [...c[1]].reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+        const v = ((c[3] || "").match(/<v>([\s\S]*?)<\/v>/) || [])[1];
+        const is = ((c[3] || "").match(/<t[^>]*>([\s\S]*?)<\/t>/) || [])[1];
+        row[col] = clean(/t="s"/.test(c[2]) ? ss[+v] : unxml(is != null ? is : v || ""));
+      }
+      rows.push(Array.from(row, x => x || ""));
+    }
+    return rows;
+  }
+
+  /* --- table rows (xlsx or a Word table): Savol | A | B | C | D | Javob [| Izoh] --- */
+  function fromRows(rows) {
+    const qs = [];
+    for (const r0 of rows) {
+      const r = r0.map(clean); if (r.filter(Boolean).length < 3) continue;
+      if (/^(№|#|n|t\/?r)$/i.test(r[0]) || /^\d{1,4}$/.test(r[0])) r.shift();        // drop a number column
+      if (/savol|question|вопрос|topshiriq/i.test(r[0]) && /^(a|a\)|variant|вариант)/i.test(r[1] || "")) continue;   // header
+      const q = r[0], opts = r.slice(1, 5), ans = clean(r[5]), expl = clean(r[6]);
+      let k = (ans.match(/^\(?([A-Da-dА-Га-г])\)?$/) || [])[1];
+      if (k) k = "ABCD"["ABCDАБВГ".indexOf(k.toUpperCase()) % 4];
+      else if (ans) { const i = opts.findIndex(o => o && o.toLowerCase() === ans.toLowerCase()); if (i >= 0) k = LET[i]; }
+      qs.push({ q, o: opts, k: k || "", e: expl });
+    }
+    return qs;
+  }
+
+  /* --- free text lines --- */
+  const KEYHEAD = /^(javoblar|to.?g.?ri javoblar|kalit|answer key|answers|key|ответы|ключ)\b/i;
+  const INLINE_ANS = /^(javob|to.?g.?ri javob|answer|correct answer|ответ|kalit)\s*[:\-–]?\s*\(?([A-Da-dА-Га-г])\)?\.?$/i;
+  const OPT = /(?:^|\s)\(?([A-DА-Г]|[a-d])\s*[).]\s+/g;
+
+  function fromLines(lines0) {
+    const lines = lines0.map(l => typeof l === "string" ? { t: clean(l), marked: false } : { t: clean(l.t), marked: !!l.marked })
+      .filter(l => l.t && !/^(page|bet|стр\.?|sahifa)\s*\d+(\s*(of|\/)\s*\d+)?$/i.test(l.t) && !/^\d{1,3}$/.test(l.t));
+    const all = lines.map(l => l.t).join("\n");
+
+    /* 1) HEMIS: ++++ / ==== , "#" = correct */
+    if (/\+{4,}/.test(all) && /={4,}/.test(all)) {
+      return all.split(/\n?\s*\+{4,}\s*\n?/).map(b => b.split(/\n?\s*={4,}\s*\n?/).map(clean).filter(Boolean)).filter(p => p.length >= 3).map(p => {
+        let k = -1; const o = p.slice(1).map((x, i) => { if (/^#/.test(x)) { k = i; return clean(x.slice(1)); } return x; });
+        return pack(p[0], o, k < 0 ? 0 : k);
+      });
+    }
+
+    /* 2) "?" savol / "=" (yoki "+"/"-") variantlar; birinchi "=" — to‘g‘ri (agar "#"/"+" belgisi bo‘lmasa) */
+    if (lines.filter(l => /^\?/.test(l.t)).length >= 2 && lines.filter(l => /^[=+]\s?/.test(l.t)).length >= 2) {
+      const out = []; let cur = null;
+      for (const l of lines) {
+        if (/^\?/.test(l.t)) { cur && out.push(cur); cur = { q: clean(l.t.slice(1)), o: [], k: -1 }; continue; }
+        if (!cur) continue;
+        const m = l.t.match(/^(=\s*#|#|=|\+|-)\s*(.*)$/);
+        if (m) { if ((/#|\+/.test(m[1]) || l.marked && !/^=/.test(m[1])) && cur.k < 0) cur.k = cur.o.length; cur.o.push(clean(m[2])); }
+        else if (cur.o.length) cur.o[cur.o.length - 1] += " " + l.t; else cur.q += " " + l.t;
+      }
+      cur && out.push(cur);
+      return out.map(x => pack(x.q, x.o, x.k < 0 ? 0 : x.k));
+    }
+
+    /* 3) Raqamlangan: "1. Savol" + "A) …  B) …" ; javob: inline "Javob: B", belgilangan variant, yoki oxiridagi kalit */
+    const out = []; let cur = null, inKey = false; const keyMap = {};
+    const pushOpts = (txt, marked) => {
+      const parts = []; let m, last = null; OPT.lastIndex = 0;
+      while ((m = OPT.exec(txt))) { if (last) last.end = m.index; last = { L: m[1], start: m.index + m[0].length, end: txt.length }; parts.push(last); }
+      if (!parts.length || parts[0].start - parts[0].L.length - 3 > 2 && !/^\s*\(?[A-Da-dА-Г]/.test(txt)) return false;
+      for (const p of parts) {
+        let s = clean(txt.slice(p.start, p.end)), mk = marked && parts.length === 1;
+        if (/^[*✓✔+]|[*✓✔]$|\((to.?g.?ri|correct|верно)\)$/i.test(s)) { mk = true; s = clean(s.replace(/^[*✓✔+]\s*|\s*[*✓✔]$|\s*\((to.?g.?ri|correct|верно)\)$/gi, "")); }
+        const idx = "ABCDАБВГ".indexOf(p.L.toUpperCase()) % 4;
+        cur.o[idx] = s; if (mk) cur.k = idx;
+      }
+      return true;
+    };
+    for (const l of lines) {
+      const t = l.t;
+      if (KEYHEAD.test(t)) { inKey = true; cur && out.push(cur); cur = null; }
+      const pairs = [...t.matchAll(/(\d{1,3})\s*[-–.):]\s*\(?([A-Da-dА-Га-г])\)?(?=[\s,;.]|$)/g)];
+      if (inKey || (pairs.length >= 3 && pairs.length * 4 >= t.replace(/\s/g, "").length / 2)) {
+        pairs.forEach(p => keyMap[+p[1]] = "ABCD"["ABCDАБВГ".indexOf(p[2].toUpperCase()) % 4]);
+        if (pairs.length) { inKey = true; continue; }
+        if (inKey) continue;
+      }
+      const qm = t.match(/^(\d{1,3})\s*[.)]\s*(.+)$/);
+      if (qm && !(cur && cur.o.filter(Boolean).length < 2 && cur.o.length === 0 && false)) {
+        cur && out.push(cur); cur = { n: +qm[1], q: qm[2], o: [], k: -1 };
+        const om = qm[2].match(/\s\(?[Aa]\s*[).]\s/);                       // savol va variantlar bir qatorda
+        if (om) { cur.q = clean(qm[2].slice(0, om.index)); pushOpts(qm[2].slice(om.index), l.marked); }
+        continue;
+      }
+      if (!cur) continue;
+      const ia = t.match(INLINE_ANS);
+      if (ia) { cur.k = "ABCDАБВГ".indexOf(ia[2].toUpperCase()) % 4; continue; }
+      if (/^\(?[A-Da-dА-Г]\s*[).]\s/.test(t) && pushOpts(t, l.marked)) continue;
+      if (cur.o.length) { const i = cur.o.length - 1; cur.o[i] = clean(cur.o[i] + " " + t); } else cur.q = clean(cur.q + " " + t);
+    }
+    cur && out.push(cur);
+    return out.map(x => pack(x.q, Array.from(x.o, v => v || ""), x.k >= 0 ? x.k : keyMap[x.n] ? LET.indexOf(keyMap[x.n]) : -1));
+  }
+
+  function pack(q, o, k) {
+    o = o.map(clean);
+    if (o.length > 4) {                          // 4 tadan ko‘p variant: to‘g‘risi + birinchi uchtasi
+      const keep = [k].concat(o.map((_, i) => i).filter(i => i !== k && o[i]).slice(0, 3)).filter(i => i >= 0).sort((a, b) => a - b);
+      k = keep.indexOf(k); o = keep.map(i => o[i]);
+    }
+    while (o.length < 4) o.push("");
+    return { q: clean(q).replace(/_{3,}/g, "___"), o, k: k >= 0 && o[k] ? LET[k] : "", e: "" };
+  }
+
+  function finish(qs) {
+    const good = [], noAns = [];
+    qs.forEach(x => {
+      if (!x.q || x.o.filter(Boolean).length < 2) return;
+      (x.k && x.o[LET.indexOf(x.k)] ? good : noAns).push(x);
+    });
+    return { good, noAns };
+  }
+
+  /* --- PDF (pdf.js, faqat brauzerda) --- */
+  async function pdfLines(buf) {
+    const lib = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs");
+    lib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
+    const doc = await lib.getDocument({ data: new Uint8Array(buf) }).promise, lines = [];
+    for (let p = 1; p <= doc.numPages; p++) {
+      const items = (await (await doc.getPage(p)).getTextContent()).items.filter(i => i.str !== undefined);
+      const rows = [];
+      for (const it of items) {
+        const y = it.transform[5], x = it.transform[4];
+        let r = rows.find(r => Math.abs(r.y - y) < 3); if (!r) rows.push(r = { y, parts: [] });
+        r.parts.push({ x, s: it.str, w: it.width || 0 });
+      }
+      rows.sort((a, b) => b.y - a.y).forEach(r => {
+        r.parts.sort((a, b) => a.x - b.x); let s = "", end = null;
+        r.parts.forEach(pt => { if (end != null && pt.x - end > 1.5 && !/\s$/.test(s) && !/^\s/.test(pt.s)) s += " "; s += pt.s; end = pt.x + pt.w; });
+        lines.push(s);
+      });
+    }
+    return lines;
+  }
+
+  async function readFile(name, buf, inflateRaw) {
+    const ext = (name.split(".").pop() || "").toLowerCase();
+    if (ext === "docx") {
+      const f = await unzip(buf, inflateRaw); const d = docx(f["word/document.xml"] || "");
+      const fromT = fromRows(d.tables.flat().filter(r => r.length >= 5));
+      const fromL = fromLines(d.lines);
+      return finish(fromT.length > fromL.length ? fromT : fromL);
+    }
+    if (ext === "xlsx") return finish(fromRows(xlsx(await unzip(buf, inflateRaw))));
+    if (ext === "pdf") return finish(fromLines(await pdfLines(buf)));
+    if (ext === "txt") return finish(fromLines(new TextDecoder().decode(buf).split(/\r?\n/)));
+    throw new Error("format");
+  }
+  return { readFile, fromLines, fromRows, docx, xlsx, unzip, finish };
+})();
+
+let IMPMSG = null;   // {ok, text}
+async function importFile(file){
+  if (!file) return;
+  IMPMSG = { busy: true, text: "«" + file.name + "» o‘qilmoqda…" }; render();
+  const infl = async d => new Uint8Array(await new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+  let r;
+  try { r = await IMP.readFile(file.name, await file.arrayBuffer(), infl); }
+  catch(e){ IMPMSG = { ok: false, text: /format/.test(e && e.message) ? "Bu fayl turi qo‘llab-quvvatlanmaydi. Word (.docx), Excel (.xlsx), PDF yoki .txt yuboring." : "Faylni o‘qib bo‘lmadi. Fayl buzilmaganini tekshiring (PDF bo‘lsa — skan emas, matnli bo‘lishi kerak)." }; render(); return; }
+  if (!r.good.length) {
+    IMPMSG = { ok: false, text: r.noAns.length
+      ? r.noAns.length + " ta savol topildi, lekin to‘g‘ri javoblar ko‘rsatilmagan. Faylga javoblarni qo‘shing: masalan, oxirida «Javoblar: 1-B, 2-C, 3-A…» yoki har savol ostida «Javob: B»."
+      : "Faylda savollar topilmadi. Savollar «1. Savol…» va «A) … B) … C) … D) …» ko‘rinishida bo‘lishi kerak." };
+    render(); return;
+  }
+  const name = file.name.replace(/\.[^.]+$/, "").replace(/[_]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 100) || "Yangi mavzu";
+  try {
+    const j = await api({ action: "en_add_topic", name, rows: r.good });
+    if (!j.ok) { IMPMSG = { ok: false, text: ERR[j.error] || "Saqlab bo‘lmadi. Qayta urinib ko‘ring." }; render(); return; }
+    setState(j);
+    IMPMSG = { ok: true, text: "«" + name + "» mavzusi qo‘shildi: " + j.added + " ta savol. Mavzu o‘quvchilarga ochiq." + (r.noAns.length ? " " + r.noAns.length + " ta savolda to‘g‘ri javob topilmagani uchun ular qo‘shilmadi." : "") };
+  } catch(e) { IMPMSG = { ok: false, text: "Internet bilan muammo. Qayta urinib ko‘ring." }; }
+  render();
+}
+document.addEventListener("change", e => { if (e.target && e.target.id === "impf") { const f = e.target.files && e.target.files[0]; e.target.value = ""; importFile(f); } });
 
 /* ---------- state ---------- */
 let ST = null;                     // {role, fio, topics, q, my}
@@ -438,6 +674,9 @@ function vPanel(){
   const rows = ST.topics.map(t => `<div class="tg"><div><b>${esc(t.name)}</b><small>${t.n} ta savol</small></div>
     <button class="sw ${t.open ? "on" : ""}" data-a="toggle" data-t="${esc(t.id)}" aria-label="${t.open ? "Yopish" : "Ochish"}"><i></i></button></div>`).join("");
   return `<div class="fade"><div class="qhead"><div class="qh1"><button class="iconbtn" data-a="back">‹</button><div class="t"><b>O‘qituvchi paneli</b><small>Ochiq mavzularni o‘quvchilar ko‘radi</small></div><span style="width:42px"></span></div></div>
+  <div class="card"><label class="li" for="impf" style="cursor:pointer"><span class="ic">📥</span><span><b>Yangi mavzu qo‘shish</b><small>Word, PDF yoki Excel — savollar va javoblar o‘zi qo‘shiladi</small></span><span class="chev">›</span></label>
+  <input type="file" id="impf" accept=".docx,.xlsx,.pdf,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain" style="display:none"></div>
+  ${IMPMSG ? `<div class="card impmsg ${IMPMSG.busy ? "busy" : IMPMSG.ok ? "ok" : "bad"}">${IMPMSG.busy ? "⏳ " : IMPMSG.ok ? "✅ " : "⚠️ "}${esc(IMPMSG.text)}</div>` : ""}
   <div class="card"><button class="li" data-a="journal"><span class="ic">📊</span><span><b>Natijalar jurnali</b><small>Kim qaysi mavzuni yechgan va natijasi</small></span><span class="chev">›</span></button></div>
   <div class="sec"><h3>Mavzular</h3><span>ochish / yopish</span></div>
   <div class="card" style="padding:4px 16px">${rows || `<p class="muted">Hali mavzu qo‘shilmagan.</p>`}</div></div>`;
