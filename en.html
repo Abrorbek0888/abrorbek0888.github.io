@@ -255,7 +255,8 @@ const ERR = {
   invalid: "Bunday kod topilmadi. Kodni tekshirib qayta kiriting.", used: "Bu kod boshqa Telegram akkauntga biriktirilgan.",
   revoked: "Bu kod vaqtincha to‘xtatilgan. O‘qituvchingizga murojaat qiling.", no_code: "Kod topilmadi.", other_device: "Bu kod boshqa telefonda faollashtirilgan. O‘qituvchingizga murojaat qiling.",
   no_device: "Qurilmani aniqlab bo‘lmadi. Ilovani qayta oching.", empty: "Kodni kiriting.", not_telegram: "Ilovani Telegram ichida oching.",
-  server_not_configured: "Server hali sozlanmagan.", not_teacher: "Bu bo‘lim faqat o‘qituvchi uchun.", no_questions: "Faylda to‘g‘ri javobi ko‘rsatilgan savollar topilmadi.", no_group: "O‘qituvchi topilmadi.", empty_name: "Ismni kiriting.", no_topic: "Mavzu topilmadi."
+  server_not_configured: "Server hali sozlanmagan.", not_teacher: "Bu bo‘lim faqat o‘qituvchi uchun.", no_questions: "Faylda to‘g‘ri javobi ko‘rsatilgan savollar topilmadi.", no_group: "O‘qituvchi topilmadi.", empty_name: "Ismni kiriting.", no_topic: "Mavzu topilmadi.", bad_months: "Muddat noto‘g‘ri.",
+  expired: "Obunangiz muddati tugagan. Uzaytirish uchun o‘qituvchingizga yoki administratorga murojaat qiling."
 };
 
 /* ---------- SIRO TA'LIM: test fayldan savollarni avtomatik o‘qish (docx / xlsx / pdf / txt) ---------- */
@@ -506,7 +507,7 @@ const qOf = id => ST.q.filter(x => x.t === id);
 const topic = id => ST.topics.find(t => t.id === id);
 
 function setState(j){
-  ST = { role: j.role, fio: j.fio, topics: j.topics || [], q: j.q || [], my: j.my || {}, teachers: j.teachers || [] };
+  ST = { role: j.role, fio: j.fio, until: j.until || "", topics: j.topics || [], q: j.q || [], my: j.my || {}, teachers: j.teachers || [] };
   ls.set("en_state", JSON.stringify(ST));
 }
 async function refresh(){
@@ -514,11 +515,15 @@ async function refresh(){
     const j = await api({ action: "en_state" });
     if (j.ok){ setState(j); flush(); if (route.name === "boot" || route.name === "unlock") route = { name: "home" }; }
     else if (j.error === "no_access"){ ST = null; ls.set("en_state", "null"); route = { name: "unlock" }; }
+    else if (j.error === "expired"){ ST = null; ls.set("en_state", "null"); route = { name: "unlock", notice: "Obunangiz " + fmtDate(j.until) + " da tugagan. Uzaytirish uchun o‘qituvchingizga yoki administratorga murojaat qiling, so‘ng kodingizni qayta kiriting." }; }
     else if (j.error === "other_device"){ ST = null; ls.set("en_state", "null"); route = { name: "unlock", notice: "Bu telefonda kodingiz faollashtirilmagan. Yangi kod kiriting yoki o‘qituvchingizdan kodni qayta ulashni so‘rang." }; }
     else if (!ST){ route = { name: "fail", err: j.error }; }
   } catch(e){ if (!ST) route = { name: "fail", err: "net" }; }
   render();
 }
+
+const fmtDate = iso => { const d = new Date(iso); return isNaN(d) ? "" : String(d.getDate()).padStart(2, "0") + "." + String(d.getMonth() + 1).padStart(2, "0") + "." + d.getFullYear(); };
+const daysLeft = iso => { const d = new Date(iso); return isNaN(d) ? null : Math.ceil((d - Date.now()) / 864e5); };
 
 /* ---------- screens ---------- */
 function go(r){ route = r; render(); window.scrollTo(0, 0); }
@@ -602,6 +607,7 @@ function vHome(){
   }).join("");
   return `<div class="fade"><div class="top"><img class="toplogo" src="${LOGO}" alt="SIRO TA’LIM"><div class="hello"><small>Salom, ${esc(first)}</small><b>SIRO TA’LIM</b><span class="sub">Ingliz tili kursi</span></div></div>
   ${isT() ? `<div class="card"><button class="li" data-a="panel"><span class="ic">👩‍🏫</span><span><b>O‘qituvchi paneli</b><small>Mavzularni ochish va o‘quvchilar natijalari</small></span><span class="chev">›</span></button></div>` : ""}
+  ${!isT() && ST.until && daysLeft(ST.until) <= 3 ? `<div class="notice">⏳ Obunangiz ${fmtDate(ST.until)} gacha (${Math.max(daysLeft(ST.until), 0)} kun qoldi). Uzaytirish uchun o‘qituvchingizga murojaat qiling.</div>` : ""}
   <div class="hero"><span class="tag"><i></i>${isT() ? "O‘qituvchi" : "Uy vazifalari"}</span>
     <h2>${isT() ? tps.filter(t => t.open).length + " / " + tps.length + " ochiq" : open.length + " ta mavzu"}</h2><p>${isT() ? "Siz barcha mavzularni ko‘rasiz, o‘quvchilar faqat ochiqlarini. Mavzuni ochish — O‘qituvchi panelida." : "Har bir mavzu bo‘yicha test yeching, xatolaringiz tushuntirib beriladi."}</p>
     ${isT() ? "" : `<div class="stats3"><div><b>${open.length}</b><span>Mavzu</span></div><div><b>${done}</b><span>Yechilgan</span></div><div><b>${avg}%</b><span>O‘rtacha</span></div></div>`}</div>
@@ -736,7 +742,7 @@ function vGroup(){
     <button class="iconbtn" data-a="deltopic" data-t="${esc(t.id)}" aria-label="O‘chirish" style="width:36px;height:36px">🗑</button>
     <button class="sw ${t.open ? "on" : ""}" data-a="atoggle" data-t="${esc(t.id)}"><i></i></button></div>`).join("");
   const T = AG.codes.filter(c => c.role === "teacher"), S = AG.codes.filter(c => c.role === "student");
-  const crow = c => `<div class="tg"><div><b style="font-family:ui-monospace,monospace">${esc(c.code)}</b><small>${!c.active ? "⏸ to‘xtatilgan" + (c.used ? " · " + esc(c.fio || "—") : "") : c.used ? esc(c.fio || "—") + (c.phone ? " · " + esc(c.phone) : "") : "bo‘sh"}</small></div>
+  const crow = c => `<div class="tg"><div><b style="font-family:ui-monospace,monospace">${esc(c.code)}</b><small>${!c.active ? "⏸ to‘xtatilgan" + (c.used ? " · " + esc(c.fio || "—") : "") : c.used ? esc(c.fio || "—") + (c.phone ? " · " + esc(c.phone) : "") : "bo‘sh"}${c.role === "student" ? (c.until ? (daysLeft(c.until) < 0 ? " · ⛔ muddati tugagan" : " · " + fmtDate(c.until) + " gacha") : "") : ""}</small></div>
     <button class="btn ghost" data-a="codemenu" data-c="${esc(c.code)}" style="padding:8px 12px;font-size:13px">${c.active && !c.used ? "Nusxa" : "•••"}</button></div>`;
   const free = S.filter(c => c.active && !c.used).length;
   return `<div class="fade">${head("📁 " + AG.name, S.filter(c => c.used).length + " ta o‘quvchi · " + AG.topics.length + " ta mavzu")}
@@ -782,17 +788,21 @@ function adminClick(a, b){
     return askText("Nechta o‘quvchi kodi?", "1–50", "10", async v => { const j = await adminCall({ action: "en_admin_codes", group: AG.id, n: parseInt(v, 10) || 1, role: "student" }); if (j) showCodes(j.codes, AG.name + " — o‘quvchi kodlari"); }), true; }
   if (a === "ajournal" && AG) { J = null; return go({ name: "journal", group: AG.id }), true; }
   if (a === "codemenu" && AG) { const c = AG.codes.find(x => x.code === b.dataset.c); if (!c) return true;
-    if (c.active && !c.used) return copyText(c.code), true;
+    if (c.active && !c.used && c.role !== "student") return copyText(c.code), true;
     sheet(`<h3 style="margin:0 0 4px;font-family:ui-monospace,monospace">${esc(c.code)}</h3><p class="muted" style="margin:0 0 14px">${c.used ? esc(c.fio || "—") + (c.phone ? " · " + esc(c.phone) : "") : "bo‘sh kod"}${c.active ? "" : " · ⏸ to‘xtatilgan"}</p>
+      ${c.role === "student" ? `<p style="margin:0 0 8px;font-weight:700">Obuna: ${c.until ? (daysLeft(c.until) < 0 ? "muddati tugagan (" + fmtDate(c.until) + ")" : fmtDate(c.until) + " gacha") : "cheklanmagan"}</p>
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px">${[1, 3, 6, 12].map(m => `<button class="btn pri" data-a="codeext" data-c="${esc(c.code)}" data-m="${m}" style="padding:10px 0">+${m} oy</button>`).join("")}</div>
+      ${c.until ? `<button class="btn ghost block" data-a="codeext" data-c="${esc(c.code)}" data-m="0" style="margin-bottom:10px">♾ Muddatsiz qilish</button>` : ""}` : ""}
       <div style="display:flex;flex-direction:column;gap:10px">
-      ${c.used ? `<button class="btn ghost block" data-a="codereset" data-c="${esc(c.code)}">🔄 Bog‘lanishni bo‘shatish<br><small style="font-weight:400">Yangi telefon yoki Telegram akkaunt bilan qayta kirish uchun</small></button>` : ""}
-      ${c.active ? `<button class="btn ghost block" data-a="codeoff" data-c="${esc(c.code)}">⏸ Vaqtincha to‘xtatish<br><small style="font-weight:400">Masalan, to‘lov qilinmaguncha</small></button>`
+      ${c.used ? `<button class="btn ghost block" data-a="codereset" style="display:block;text-align:center" data-c="${esc(c.code)}">🔄 Bog‘lanishni bo‘shatish<br><small style="font-weight:400">Yangi telefon yoki Telegram akkaunt bilan qayta kirish uchun</small></button>` : ""}
+      ${c.active ? `<button class="btn ghost block" data-a="codeoff" style="display:block;text-align:center" data-c="${esc(c.code)}">⏸ Vaqtincha to‘xtatish<br><small style="font-weight:400">Masalan, to‘lov qilinmaguncha</small></button>`
                  : `<button class="btn pri block" data-a="codeon" data-c="${esc(c.code)}">▶️ Qayta yoqish</button>`}
       <button class="btn ghost block" data-a="copy" data-c="${esc(c.code)}">Nusxa olish</button>
       <button class="btn ghost block" data-a="askno">Yopish</button></div>`);
     return true; }
   if (a === "codereset" && AG) { const code = b.dataset.c; closeSheet(); confirmBox(code + " kodi bo‘shatilsinmi? Egasi kodni qayta kiritib, yangi telefon yoki akkauntda kiradi.", ok => { if (ok) adminCall({ action: "en_admin_code_reset", group: AG.id, code }, "Kod bo‘shatildi"); }); return true; }
   if ((a === "codeoff" || a === "codeon") && AG) { const code = b.dataset.c, on = a === "codeon"; closeSheet(); adminCall({ action: "en_admin_code_active", group: AG.id, code, active: on }, on ? "Kod yoqildi" : "Kod to‘xtatildi"); return true; }
+  if (a === "codeext" && AG) { const code = b.dataset.c, m = Number(b.dataset.m); closeSheet(); adminCall({ action: "en_admin_code_extend", group: AG.id, code, months: m }, m ? "+" + m + " oy qo‘shildi" : "Muddat olib tashlandi"); return true; }
   if (a === "copy") { closeSheet(); return copyText(b.dataset.c), true; }
   if (a === "copyall") { const ta = document.getElementById("codesta"); if (ta) copyText(ta.value); return true; }
   if (a === "askno") return closeSheet(), true;
