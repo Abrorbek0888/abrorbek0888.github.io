@@ -53,11 +53,14 @@ const dstr = n => { const s = String(num(n)); return s.length == 8 ? s.slice(6) 
 const wd = (n, a, b, c) => { const x = n % 100, y = n % 10; return x > 10 && x < 20 ? c : y == 1 ? a : y > 1 && y < 5 ? b : c; };
 const tg = () => window.Telegram?.WebApp?.initData ? window.Telegram.WebApp : null;
 const fresh = () => ({ v: 1, ts: 0, les: {}, days: [], rev: [], log: [] });
-let S = fresh(), all = false, back = null;
+let S = fresh(), all = false, back = null, pass = '';
+try { pass = localStorage.getItem(KEY + 'c') || ''; } catch (e) {}
+// код проверяется по отпечатку: из файлов страницы его не прочитать
+const good = async c => { const [salt, want] = window.MED_GATE, b = new TextEncoder(), k = await crypto.subtle.importKey('raw', b.encode(c), 'PBKDF2', false, ['deriveBits']), r = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', iterations: 200000, salt: Uint8Array.from(salt.match(/../g), x => parseInt(x, 16)) }, k, 256); return [...new Uint8Array(r)].map(x => x.toString(16).padStart(2, '0')).join('') == want; };
 const read = () => { try { const x = JSON.parse(localStorage.getItem(KEY)); if (x && x.v == 1) S = x; } catch (e) {} };
 const call = (a, o) => fetch(API, { method: 'POST', body: JSON.stringify({ action: a, ...o }) }).then(r => r.json());
 const save = () => { S.ts = Date.now(); S.log = S.log.slice(-80); S.rev = S.rev.slice(-80); S.days = S.days.slice(-120); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} push(); };
-const push = () => { if (API && tg()) call('save', { initData: tg().initData, state: S }).catch(() => {}); };
+const push = () => { if (API && pass && tg()) call('save', { initData: tg().initData, code: pass, state: S }).catch(() => {}); };
 
 const passed = (s, l) => num(s.les?.[l.id]?.best) >= 80, count = s => MATH.filter(l => passed(s, l)).length;
 const open = i => all || i == 0 || passed(S, MATH[i - 1]) || passed(S, MATH[i]);
@@ -79,7 +82,9 @@ const ecg = s => { const n = MATH.length, k = count(s), W = 340, u = W / n; let 
 const monitor = (s, t) => `<div class="mon"><div class="w"><h1>${t}</h1><p class="dim">${rank(s)}</p>${ecg(s)}<div class="vit"><div><b>${count(s)} из ${MATH.length}</b><span class="dim">уроков сдано</span></div><div><b>${streak(s)}</b><span class="dim">${wd(streak(s), 'день', 'дня', 'дней')} подряд</span></div><div><b>${acc(s)}</b><span class="dim">верно</span></div></div></div></div>`;
 
 const V = {
+  gate() { show(`<div class="mon"><div class="w"><h1>SIRO MED</h1><p class="dim">Вход только по личному коду</p>${ecg(fresh())}</div></div><form class="w" id="gf"><label for="gc">Твой код</label><input id="gc" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20"><p class="err" id="er" role="alert"></p><button class="go">Войти</button><button type="button" class="go alt" style="margin-top:10px" data-a="code">Вход для брата</button></form>`); },
   home() {
+    if (!DEMO && !pass) return V.gate();
     const i = MATH.findIndex(l => !passed(S, l)), l = MATH[i], n = due().length;
     show(monitor(S, 'Медкарта') + `<div class="w"><div class="next">${l ? `<h2>${esc(l.t)}</h2><p class="dim">${esc(l.w)}</p><button class="go" data-a="les" data-i="${i}">${S.les[l.id] ? 'Продолжить урок' : 'Начать урок'}</button>` : '<h2>Отделение математики пройдено</h2><p class="dim">Повторяй ошибки, пока готовится отделение химии.</p>'}${n ? `<button class="go alt" data-a="rev">Повторить ошибки: ${n}</button>` : ''}</div>
     <h2 style="margin-bottom:10px">Отделения</h2>
@@ -93,14 +98,14 @@ const V = {
   me() { show(`<div class="w" style="padding-top:26px"><h1>Профиль</h1><p style="margin:12px 0 4px">Звание: <b>${rank(S)}</b></p><p class="dim">${(r => r ? `До звания «${r[1]}» осталось уроков: ${r[0] - count(S)}` : 'Это высшее звание отделения математики')(RANK.find(r => r[0] > count(S)))}</p>
     <div class="sec"><h2>Последние занятия</h2>${logs(S)}</div><div class="sec"><h2>Кто видит результаты</h2><p class="dim" style="margin-bottom:14px">Брат видит твои уроки, проценты и темы с ошибками. Для входа у него свой код.</p><button class="go alt" data-a="code">Вход для брата</button></div>
     ${DEMO ? `<div class="sec"><h2>Пробная версия</h2><p class="dim" style="margin-bottom:14px">Результаты хранятся только на этом устройстве.</p><button class="go alt" data-a="all">${all ? 'Вернуть замки на уроки' : 'Открыть все уроки для просмотра'}</button></div>` : ''}</div>`, 'me'); },
-  code() { show(head('<h2>Вход для брата</h2>', 'me') + `<form class="w" id="cf"><label for="pw">Код доступа</label><input id="pw" type="password" autocomplete="off"><p class="err" id="er" role="alert"></p><button class="go">Посмотреть результаты</button>${DEMO ? '<p class="note">Пробная версия: код 1111, показаны результаты с этого устройства.</p>' : ''}</form>`, null, 'me'); },
+  code() { const b = DEMO || pass ? 'me' : 'home'; show(head('<h2>Вход для брата</h2>', b) + `<form class="w" id="cf"><label for="pw">Код доступа</label><input id="pw" type="password" autocomplete="off"><p class="err" id="er" role="alert"></p><button class="go">Посмотреть результаты</button>${DEMO ? '<p class="note">Пробная версия: код 1111, показаны результаты с этого устройства.</p>' : ''}</form>`, null, b); },
 };
 const logs = s => (s.log || []).length ? s.log.slice(-7).reverse().map(g => { const l = MATH.find(m => m.id == g.l); return `<div class="row"><span>${l ? esc(l.t) : 'Повторение ошибок'}<br><span class="dim">${dstr(g.d)}, ${Math.max(1, Math.round(num(g.t) / 60))} мин</span></span><b>${num(g.ok)} из ${num(g.n)}</b></div>`; }).join('') : '<p class="dim">Занятий ещё не было.</p>';
 const report = (list, i = 0) => { const p = list[i], s = p.state || fresh(); s.les = s.les || {}; const bad = {}; for (const g of s.log || []) if (g.e) for (const k in g.e) bad[k] = (bad[k] || 0) + num(g.e[k]);
   const w = Object.entries(bad).map(([k, n]) => [MATH.find(l => l.id == k), n]).filter(x => x[0]).sort((a, b) => b[1] - a[1]).slice(0, 5);
-  R = list; show(head('<h2>Результаты</h2>', 'me') + (list.length > 1 ? `<div class="w stack" style="padding-bottom:16px">${list.map((x, j) => j == i ? '' : `<button class="go alt" data-a="who" data-i="${j}">${esc(x.name)}</button>`).join('')}</div>` : '') + monitor(s, esc(p.name)) + `<div class="w"><div class="sec"><div class="row"><span>Последнее занятие</span><b>${dstr((s.log || []).slice(-1)[0]?.d)}</b></div><div class="row"><span>Ошибок на повторении</span><b>${(s.rev || []).length}</b></div></div>
+  const b = DEMO || pass ? 'me' : 'home'; R = list; show(head('<h2>Результаты</h2>', b) + (list.length > 1 ? `<div class="w stack" style="padding-bottom:16px">${list.map((x, j) => j == i ? '' : `<button class="go alt" data-a="who" data-i="${j}">${esc(x.name)}</button>`).join('')}</div>` : '') + monitor(s, esc(p.name)) + `<div class="w"><div class="sec"><div class="row"><span>Последнее занятие</span><b>${dstr((s.log || []).slice(-1)[0]?.d)}</b></div><div class="row"><span>Ошибок на повторении</span><b>${(s.rev || []).length}</b></div></div>
   <div class="sec"><h2>Где чаще ошибается</h2>${w.length ? w.map(([l, n]) => `<div class="row"><span>${esc(l.t)}</span><b>${n} ${wd(n, 'ошибка', 'ошибки', 'ошибок')}</b></div>`).join('') : '<p class="dim">Ошибок пока нет.</p>'}</div>
-  <div class="sec"><h2>Последние занятия</h2>${logs(s)}</div><div class="sec"><h2>Все уроки</h2>${MATH.map(l => { const r = s.les[l.id]; return `<div class="row"><span>${esc(l.t)}</span><b>${r ? num(r.best) + '%, ' + num(r.n) + ' ' + wd(num(r.n), 'попытка', 'попытки', 'попыток') : 'не начат'}</b></div>`; }).join('')}</div></div>`, null, 'me'); };
+  <div class="sec"><h2>Последние занятия</h2>${logs(s)}</div><div class="sec"><h2>Все уроки</h2>${MATH.map(l => { const r = s.les[l.id]; return `<div class="row"><span>${esc(l.t)}</span><b>${r ? num(r.best) + '%, ' + num(r.n) + ' ' + wd(num(r.n), 'попытка', 'попытки', 'попыток') : 'не начат'}</b></div>`; }).join('')}</div></div>`, null, b); };
 
 let L = null, X = null, R = [];
 const demo = () => { if (!L.d) return; const [q, st] = L.d; $('demo').innerHTML = `<div class="demo"><p class="dim">Разбор</p><p class="ex">${q}</p>${L.k ? `<ol>${st.slice(0, L.k).map(x => `<li>${x}</li>`).join('')}</ol>` : ''}<button class="go alt" style="background:var(--bg)" data-a="step">${L.k < st.length ? (L.k ? 'Следующий шаг' : 'Показать первый шаг') : 'Ещё один пример'}</button></div>`; };
@@ -136,14 +141,16 @@ const A = { home: V.home, dep: V.dep, rev: V.rev, me: V.me, code: V.code, les: i
   quit() { X.l ? A.les(MATH.indexOf(X.l)) : V.rev(); } };
 addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) A[b.dataset.a](b.dataset.i); });
 addEventListener('keydown', e => { if (!$('v')) { if (e.key == 'Enter' && X?.fin && document.activeElement == document.body && document.querySelector('[data-a=nxt]')) next(); return; } const k = { '.': ',', '-': '−', Backspace: '⌫' }[e.key] || e.key; if (/^[\d,−⌫]$/.test(k)) { A.k(k); e.preventDefault(); } else if (k == 'Enter' && document.activeElement?.dataset?.a != 'quit') { e.preventDefault(); answer(); } });
-addEventListener('submit', async e => { e.preventDefault(); const c = $('pw').value.trim(), er = $('er'), say = m => { if (er.isConnected) er.textContent = m; }; if (!c) return say('Введите код.');
+const enter = async () => { const c = $('gc').value.trim().toUpperCase(), er = $('er'); if (!c) return er.textContent = 'Введи код.'; er.textContent = 'Проверяю…'; let ok = false; try { ok = await good(c); } catch (e) {} if (!er.isConnected) return; if (!ok) return er.textContent = 'Код не подходит. Проверь буквы и цифры.'; pass = c; try { localStorage.setItem(KEY + 'c', c); } catch (e) {} V.home(); load(); };
+addEventListener('submit', async e => { e.preventDefault(); if (e.target.id == 'gf') return enter(); const c = $('pw').value.trim(), er = $('er'), say = m => { if (er.isConnected) er.textContent = m; }; if (!c) return say('Введите код.');
   if (DEMO) return c == '1111' ? report([{ name: 'Моя сестра', state: S }]) : say('Код не подходит.');
   if (!API) return say('Таблица с результатами ещё не подключена.');
   say('Проверяю…'); try { const r = await call('view', { code: c }); if (!er.isConnected) return; if (r.ok) r.list.length ? report(r.list) : say('Занятий ещё не было.'); else say(r.error == 'wait' ? 'Слишком много попыток. Подождите 10 минут.' : 'Код не подходит.'); } catch (x) { say('Нет связи. Проверьте интернет и попробуйте ещё раз.'); } });
 
 read(); V.home();
+const load = () => { if (API && pass && tg()) call('load', { initData: tg().initData, code: pass }).then(r => { if (r.ok && r.state && r.state.v == 1 && r.state.ts > S.ts) { S = r.state; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} if (document.querySelector('.mon')) V.home(); } else if (r.ok && S.ts) push(); }).catch(() => {}); };
 let tries = 0; const boot = () => { const t = tg(); if (!t) { if (++tries < 25) setTimeout(boot, 200); return; } t.ready(); t.expand(); document.documentElement.dataset.theme = t.colorScheme; t.BackButton?.onClick(() => back && A[back]());
-  if (API) call('load', { initData: t.initData }).then(r => { if (r.ok && r.state && r.state.v == 1 && r.state.ts > S.ts) { S = r.state; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} if (document.querySelector('.mon')) V.home(); } else if (r.ok && S.ts) push(); }).catch(() => {}); }; boot();
+  load(); }; boot();
 window.__med = { get X() { return X; } };
 }
 </script></body></html>
