@@ -53,12 +53,15 @@ const dstr = n => { const s = String(num(n)); return s.length == 8 ? s.slice(6) 
 const wd = (n, a, b, c) => { const x = n % 100, y = n % 10; return x > 10 && x < 20 ? c : y == 1 ? a : y > 1 && y < 5 ? b : c; };
 const tg = () => window.Telegram?.WebApp?.initData ? window.Telegram.WebApp : null;
 const fresh = () => ({ v: 1, ts: 0, les: {}, days: [], rev: [], log: [] });
+// номер устройства: 'd' и 24 знака, чтобы таблица не приняла его за число
+let DEV = ''; try { DEV = localStorage.getItem(KEY + 'd') || ''; } catch (e) {}
+if (!DEV) { DEV = 'd' + [...crypto.getRandomValues(new Uint8Array(12))].map(x => x.toString(16).padStart(2, '0')).join(''); try { localStorage.setItem(KEY + 'd', DEV); } catch (e) {} }
 let S = fresh(), all = false, back = null, pass = '';
 try { pass = localStorage.getItem(KEY + 'c') || ''; } catch (e) {}
 // код проверяется по отпечатку: из файлов страницы его не прочитать
 const good = async c => { const [salt, want] = window.MED_GATE, b = new TextEncoder(), k = await crypto.subtle.importKey('raw', b.encode(c), 'PBKDF2', false, ['deriveBits']), r = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', iterations: 200000, salt: Uint8Array.from(salt.match(/../g), x => parseInt(x, 16)) }, k, 256); return [...new Uint8Array(r)].map(x => x.toString(16).padStart(2, '0')).join('') == want; };
 const read = () => { try { const x = JSON.parse(localStorage.getItem(KEY)); if (x && x.v == 1) S = x; } catch (e) {} };
-const call = (a, o) => fetch(API, { method: 'POST', body: JSON.stringify({ action: a, ...o }) }).then(r => r.json());
+const call = (a, o) => fetch(API, { method: 'POST', body: JSON.stringify({ action: a, device: DEV, ...o }) }).then(r => r.json());
 const save = () => { S.ts = Date.now(); S.log = S.log.slice(-80); S.rev = S.rev.slice(-80); S.days = S.days.slice(-120); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} push(); };
 const push = () => { if (API && pass && tg()) call('save', { initData: tg().initData, code: pass, state: S }).catch(() => {}); };
 
@@ -141,17 +144,17 @@ const A = { home: V.home, dep: V.dep, rev: V.rev, me: V.me, code: V.code, les: i
   quit() { X.l ? A.les(MATH.indexOf(X.l)) : V.rev(); } };
 addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) A[b.dataset.a](b.dataset.i); });
 addEventListener('keydown', e => { if (!$('v')) { if (e.key == 'Enter' && X?.fin && document.activeElement == document.body && document.querySelector('[data-a=nxt]')) next(); return; } const k = { '.': ',', '-': '−', Backspace: '⌫' }[e.key] || e.key; if (/^[\d,−⌫]$/.test(k)) { A.k(k); e.preventDefault(); } else if (k == 'Enter' && document.activeElement?.dataset?.a != 'quit') { e.preventDefault(); answer(); } });
-const WHY = { code: 'Код не подходит. Проверь буквы и цифры.', full: 'Этот код уже использован на трёх аккаунтах.', wait: 'Слишком много попыток. Подожди 10 минут.', tg: 'Открой приложение через бота в Telegram.' }, NET = 'Нет связи. Проверь интернет и попробуй ещё раз.';
+const WHY = { code: 'Код не подходит. Проверь буквы и цифры.', full: 'Этот код уже работает на трёх устройствах.', other: 'Этот код закреплён за другим аккаунтом Telegram.', wait: 'Слишком много попыток. Подожди 10 минут.', tg: 'Открой приложение через бота в Telegram.' }, NET = 'Нет связи. Проверь интернет и попробуй ещё раз.';
 const put = (k, v) => { try { v ? localStorage.setItem(KEY + k, v) : localStorage.removeItem(KEY + k); } catch (e) {} };
 const enter = async () => { const c = $('gc').value.trim().toUpperCase(), er = $('er'); if (!c) return er.textContent = 'Введи код.'; er.textContent = 'Проверяю…'; let no = ''; try { if (API) { const r = await call('enter', { initData: tg()?.initData || '', code: c }); no = r.ok ? '' : WHY[r.error] || NET; } else no = await good(c) ? '' : WHY.code; } catch (e) { no = NET; } if (!er.isConnected) return; if (no) return er.textContent = no; pass = c; put('c', c); V.home(); load(); };
-const look = async c => { const er = $('er'); try { const r = await call('view', { initData: tg()?.initData || '', code: c }); if (!er?.isConnected) return ''; if (!r.ok) { if (r.error == 'code' || r.error == 'full') put('v'); return WHY[r.error] || NET; } put('v', c); if (!r.list.length) return 'Код верный. Занятий ещё не было.'; report(r.list); return ''; } catch (x) { return NET; } };
+const look = async c => { const er = $('er'); try { const r = await call('view', { initData: tg()?.initData || '', code: c }); if (!er?.isConnected) return ''; if (!r.ok) { if (['code', 'full', 'other'].includes(r.error)) put('v'); return WHY[r.error] || NET; } put('v', c); if (!r.list.length) return 'Код верный. Занятий ещё не было.'; report(r.list); return ''; } catch (x) { return NET; } };
 addEventListener('submit', async e => { e.preventDefault(); if (e.target.id == 'gf') return enter(); const c = $('pw').value.trim(), er = $('er'), say = m => { if (er.isConnected) er.textContent = m; }; if (!c) return say('Введите код.');
   if (DEMO) return c == '1111' ? report([{ name: 'Моя сестра', state: S }]) : say('Код не подходит.');
   if (!API) return say('Таблица с результатами ещё не подключена.');
 say('Проверяю…'); const no = await look(c.toUpperCase()); if (no) say(no); });
 
 read(); V.home();
-const load = () => { if (API && pass && tg()) call('load', { initData: tg().initData, code: pass }).then(r => { if (!r.ok && (r.error == 'code' || r.error == 'full')) { pass = ''; put('c'); V.gate(); $('er').textContent = WHY[r.error]; } else if (r.ok && r.state && r.state.v == 1 && r.state.ts > S.ts) { S = r.state; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} if (document.querySelector('.mon')) V.home(); } else if (r.ok && S.ts) push(); }).catch(() => {}); };
+const load = () => { if (API && pass && tg()) call('load', { initData: tg().initData, code: pass }).then(r => { if (!r.ok && (['code', 'full', 'other'].includes(r.error))) { pass = ''; put('c'); V.gate(); $('er').textContent = WHY[r.error]; } else if (r.ok && r.state && r.state.v == 1 && r.state.ts > S.ts) { S = r.state; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} if (document.querySelector('.mon')) V.home(); } else if (r.ok && S.ts) push(); }).catch(() => {}); };
 let tries = 0; const boot = () => { const t = tg(); if (!t) { if (++tries < 25) setTimeout(boot, 200); return; } t.ready(); t.expand(); document.documentElement.dataset.theme = t.colorScheme; t.BackButton?.onClick(() => back && A[back]());
   load(); }; boot();
 window.__med = { get X() { return X; } };
