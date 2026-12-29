@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>SIRO MED</title>
+<meta name="claude:search" content="Учебное мини-приложение в стиле медицинской карты: математика с нуля для химии, уроки с разбором по шагам, задания с проверкой каждого шага, повторение ошибок. Прогресс показан линией пульса на мониторе.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script async src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#08292d);--soft:light-dark(#e2f1ee,#0e393e);--ink:light-dark(#0a2f34,#eaf7f5);--dim:light-dark(#4b6b6e,#a3c5c4);--scrub:light-dark(#0b6870,#0b5b62);--act:light-dark(#0b6870,#8fe0d6);--onact:light-dark(#fff,#08292d);--pulse:light-dark(#d92b3f,#ff7583);--ok:light-dark(#0b7a4b,#7fe3ad);--line:light-dark(#c3dedb,#1f5257)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Onest,system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+h1,h2,h3,p{margin:0}h1{font-size:32px;line-height:1.08;font-weight:800;letter-spacing:-.02em}h2{font-size:21px;line-height:1.2;font-weight:800}
+button,input{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none;padding:0;text-align:start}
+:focus-visible{outline:3px solid var(--pulse);outline-offset:2px}
+.w{max-width:620px;margin:auto;padding-inline:18px}.dim{color:var(--dim)}
+.go{display:block;width:100%;min-height:54px;border-radius:14px;background:var(--act);color:var(--onact);font-weight:700;text-align:center;padding:12px 18px}
+.go.alt{background:var(--soft);color:var(--ink)}.go:disabled{opacity:.45}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* монитор */
+.mon{background:var(--scrub);color:#fff;padding:20px 0 22px}.mon .dim{color:#c5e6e3}
+.mon svg{display:block;width:100%;height:112px;margin:14px 0 10px}.mon .beat{fill:none;stroke:#fff;stroke-width:2.6;stroke-linejoin:round;stroke-linecap:round;stroke-dasharray:1;animation:dr 1.6s ease-out}.mon .rest{stroke:#fff;stroke-opacity:.4;stroke-width:2;stroke-dasharray:1 7;stroke-linecap:round}.mon circle{fill:#ff8d99;animation:pu 1.2s infinite}
+@keyframes dr{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}@keyframes pu{50%{opacity:.35}}
+.vit{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.vit b{display:block;font-size:25px;line-height:1.1;font-weight:800}.vit span{font-size:14px}
+.next{margin-block:20px 28px;display:grid;gap:12px}
+.dep{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:14px;align-items:center;width:100%;padding:16px 0;border-top:1px solid var(--line)}.dep svg{width:52px;height:52px}.dep b{font-size:18px}.dep p{font-size:14px}
+main{padding-bottom:96px}.nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(--line);z-index:5}.nav div{display:grid;grid-template-columns:repeat(3,1fr);max-width:620px;margin:auto}.nav button{min-height:60px;text-align:center;font-size:14px;font-weight:500;color:var(--dim)}.nav [aria-current]{color:var(--act);font-weight:800;box-shadow:inset 0 3px var(--act)}.nav i{font-style:normal;background:var(--pulse);color:light-dark(#fff,#08292d);border-radius:9px;padding:0 6px;margin-inline-start:5px;font-weight:700}
+.top{display:flex;align-items:center;gap:8px;padding-block:10px;min-height:60px}.x{width:44px;height:44px;border-radius:50%;background:var(--soft);display:grid;place-items:center;flex:none}.x svg{width:20px;height:20px}
+.les{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;min-height:62px;padding:10px 0;border-bottom:1px solid var(--line)}.les b{font-weight:700}.les em{font-style:normal;font-weight:700;font-size:15px}.les .n{width:36px;height:36px;border-radius:50%;background:var(--soft);display:grid;place-items:center;font-weight:700;font-size:15px}.les.done .n{background:var(--ok);color:light-dark(#fff,#08292d)}.les.now .n{background:var(--pulse);color:light-dark(#fff,#08292d)}.les:disabled{color:var(--dim);cursor:default}
+.rule{padding:0;margin:18px 0 26px;list-style:none;display:grid;gap:12px;font-size:17px}.rule li{padding-inline-start:30px;position:relative}.rule li::before{content:"";position:absolute;left:4px;top:6px;width:14px;height:14px;background:var(--pulse);clip-path:polygon(35% 0,65% 0,65% 35%,100% 35%,100% 65%,65% 65%,65% 100%,35% 100%,35% 65%,0 65%,0 35%,35% 35%)}
+.demo{background:var(--soft);border-radius:18px;padding:20px;margin-bottom:20px}.demo .ex{font-size:26px;font-weight:800;margin:4px 0 12px;line-height:1.25}.demo ol{margin:0 0 14px;padding-inline-start:24px;display:grid;gap:8px}
+.bar{flex:1;height:8px;border-radius:4px;background:var(--soft);overflow:hidden}.bar i{display:block;height:100%;background:var(--act);transition:width .3s}
+.q{font-size:21px;font-weight:700;line-height:1.35;margin:14px 0 16px}.q.big{font-size:38px;font-weight:800;text-align:center;margin:26px 0;letter-spacing:-.02em}
+.fr{display:inline-grid;vertical-align:middle;text-align:center;line-height:1.1;margin-inline:3px;font-size:.88em}.fr i{font-style:normal;padding:1px 5px}.fr i:first-child{border-bottom:2px solid}sub,sup{font-size:.62em;line-height:0}
+.st{padding:9px 0;display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line)}.st b.no{color:var(--pulse)}.st b.ok{color:var(--ok)}.st b{white-space:nowrap}
+.lab{font-weight:500;margin-top:12px}.ans{display:flex;align-items:center;justify-content:center;gap:8px;min-height:62px;border:2px solid var(--act);border-radius:14px;font-size:30px;font-weight:800;margin:8px 0 12px;background:var(--bg)}.ans small{font-size:17px;color:var(--dim)}
+.key{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.key button{min-height:52px;border-radius:12px;background:var(--soft);font-size:22px;font-weight:700;text-align:center;touch-action:manipulation}.key button:active{background:var(--line)}.key .go{background:var(--act);font-size:17px;grid-row:span 2;padding:4px}
+.op{display:grid;gap:10px}.op button{min-height:58px;border-radius:14px;background:var(--soft);font-size:20px;font-weight:700;padding:10px 18px}
+.fb{border-radius:18px;padding:18px;margin-top:14px;background:var(--soft);display:grid;gap:8px}.fb h3{font-size:19px}.fb.ok h3{color:var(--ok)}.fb.no h3{color:var(--pulse)}.fb .go{margin-top:8px}
+.end{text-align:center;padding-top:36px}.end b.s{font-size:76px;line-height:1;font-weight:800;display:block;margin-bottom:12px}.end p{margin:10px auto 24px;max-width:34ch}.stack{display:grid;gap:10px}
+.sec{margin-top:30px}.sec h2{margin-bottom:8px}.row{display:flex;justify-content:space-between;gap:14px;padding:10px 0;border-bottom:1px solid var(--line)}.row b{text-align:end}
+label{display:block;font-weight:500;margin:18px 0 6px}input{width:100%;min-height:52px;font-size:18px;border:2px solid var(--line);border-radius:14px;padding:8px 14px;background:var(--bg);margin-bottom:12px}
+.note{font-size:14px;color:var(--dim);margin-top:12px}.err{color:var(--pulse);font-weight:500;min-height:24px}
+</style></head><body><main id="app"></main><nav class="nav" id="nav"></nav>
+<script src="math.js"></script>
+<script src="config.js"></script>
+<script>
+{
+const API = window.MED_API || '', DEMO = !API && !location.hostname.endsWith('github.io'), KEY = 'siromed1', $ = i => document.getElementById(i), app = $('app');
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt() + ';'), num = x => Number(x) || 0;
+const day = (d = new Date()) => d.getFullYear() * 1e4 + (d.getMonth() + 1) * 100 + d.getDate(), plus = n => { const d = new Date(); d.setDate(d.getDate() + n); return day(d); };
+const dstr = n => { const s = String(num(n)); return s.length == 8 ? s.slice(6) + '.' + s.slice(4, 6) + '.' + s.slice(0, 4) : 'нет'; };
+const wd = (n, a, b, c) => { const x = n % 100, y = n % 10; return x > 10 && x < 20 ? c : y == 1 ? a : y > 1 && y < 5 ? b : c; };
+const tg = () => window.Telegram?.WebApp?.initData ? window.Telegram.WebApp : null;
+const fresh = () => ({ v: 1, ts: 0, les: {}, days: [], rev: [], log: [] });
+let S = fresh(), all = false, back = null;
+const read = () => { try { const x = JSON.parse(localStorage.getItem(KEY)); if (x && x.v == 1) S = x; } catch (e) {} };
+const call = (a, o) => fetch(API, { method: 'POST', body: JSON.stringify({ action: a, ...o }) }).then(r => r.json());
+const save = () => { S.ts = Date.now(); S.log = S.log.slice(-80); S.rev = S.rev.slice(-80); S.days = S.days.slice(-120); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} push(); };
+const push = () => { if (API && tg()) call('save', { initData: tg().initData, state: S }).catch(() => {}); };
+
+const passed = (s, l) => num(s.les?.[l.id]?.best) >= 80, count = s => MATH.filter(l => passed(s, l)).length;
+const open = i => all || i == 0 || passed(S, MATH[i - 1]) || passed(S, MATH[i]);
+const RANK = [[0, 'Студентка'], [2, 'Санитарка'], [4, 'Медсестра'], [7, 'Интерн'], [10, 'Ординатор'], [13, 'Врач'], [16, 'Хирург'], [17, 'Заведующая']];
+const rank = s => RANK.filter(r => count(s) >= r[0]).pop()[1];
+const streak = s => { const set = new Set(s.days || []); let n = 0, i = set.has(day()) ? 0 : -1; while (set.has(plus(i))) { n++; i--; } return n; };
+const acc = s => { let a = 0, b = 0; for (const l of s.log || []) { a += num(l.ok); b += num(l.n); } return b ? Math.round(a / b * 100) + '%' : '—'; };
+const due = () => S.rev.filter(r => r.d <= day() && MATH.some(l => l.id == r.l));
+
+const I = { x: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M4 4l12 12M16 4L4 16"/></svg>', b: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4l-6 6 6 6"/></svg>' };
+const ic = p => `<svg viewBox="0 0 52 52" aria-hidden="true"><rect width="52" height="52" rx="14" fill="var(--scrub)"/><g fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">${p}</g></svg>`;
+const IM = ic('<path d="M13 18h10M18 13v10M30 18h10M14 31l8 8M22 31l-8 8M30 35h10M35 30v.1M35 40v.1"/>'), IC = ic('<path d="M22 12h8M23.500 12v10L14 37c-1 2 0 3 2 3h20c2 0 3-1 2-3l-9.500-15V12M18.500 31h15"/>'), IB = ic('<path d="M18 11c0 11 16 19 16 30M34 11c0 11-16 19-16 30M20 17h12M20 35h12M23 23h6"/>');
+const nav = t => { $('nav').hidden = !t; const n = due().length; $('nav').innerHTML = t ? '<div>' + [['home', 'Медкарта'], ['rev', 'Повтор'], ['me', 'Профиль']].map(([k, x]) => `<button data-a="${k}"${k == t ? ' aria-current="page"' : ''}>${x}${k == 'rev' && n ? `<i>${n}</i>` : ''}</button>`).join('') + '</div>' : ''; };
+const show = (h, t, b) => { app.innerHTML = h; nav(t); back = b || null; scrollTo(0, 0); const bb = tg()?.BackButton; if (bb) b ? bb.show() : bb.hide(); };
+const head = (t, a, i) => `<div class="w top"><button class="x" data-a="${a}" aria-label="Назад">${i || I.b}</button>${t}</div>`;
+
+// один удар на мониторе — один сданный урок
+const ecg = s => { const n = MATH.length, k = count(s), W = 340, u = W / n; let d = 'M0 66'; for (let i = 0; i < k; i++) { const x = i * u; d += `L${x + u * .2} 66L${x + u * .32} 58L${x + u * .42} 72L${x + u * .54} 14L${x + u * .68} 96L${x + u * .8} 66L${x + u} 66`; } const e = k * u; return `<svg viewBox="-4 0 348 112" preserveAspectRatio="none" role="img" aria-label="Сдано ${k} из ${n} уроков">${k ? `<path class="beat" pathLength="1" vector-effect="non-scaling-stroke" d="${d}"/>` : ''}${k < n ? `<path class="rest" vector-effect="non-scaling-stroke" d="M${e + 6} 66H${W}"/><circle cx="${e}" cy="66" r="4.500"/>` : ''}</svg>`; };
+const monitor = (s, t) => `<div class="mon"><div class="w"><h1>${t}</h1><p class="dim">${rank(s)}</p>${ecg(s)}<div class="vit"><div><b>${count(s)} из ${MATH.length}</b><span class="dim">уроков сдано</span></div><div><b>${streak(s)}</b><span class="dim">${wd(streak(s), 'день', 'дня', 'дней')} подряд</span></div><div><b>${acc(s)}</b><span class="dim">верно</span></div></div></div></div>`;
+
+const V = {
+  home() {
+    const i = MATH.findIndex(l => !passed(S, l)), l = MATH[i], n = due().length;
+    show(monitor(S, 'Медкарта') + `<div class="w"><div class="next">${l ? `<h2>${esc(l.t)}</h2><p class="dim">${esc(l.w)}</p><button class="go" data-a="les" data-i="${i}">${S.les[l.id] ? 'Продолжить урок' : 'Начать урок'}</button>` : '<h2>Отделение математики пройдено</h2><p class="dim">Повторяй ошибки, пока готовится отделение химии.</p>'}${n ? `<button class="go alt" data-a="rev">Повторить ошибки: ${n}</button>` : ''}</div>
+    <h2 style="margin-bottom:10px">Отделения</h2>
+    <button class="dep" data-a="dep">${IM}<span><b>Математика</b><p class="dim">База для задач по химии</p></span><b>${Math.round(count(S) / MATH.length * 100)}%</b></button>
+    <div class="dep">${IC}<span><b>Химия</b><p class="dim">Атом, валентность, моль, уравнения. Готовится</p></span></div>
+    <div class="dep">${IB}<span><b>Биология</b><p class="dim">Клетка, ткани, органы, генетика. Готовится</p></span></div></div>`, 'home');
+  },
+  dep() { const cur = MATH.findIndex(l => !passed(S, l)); show(head('<h2>Отделение математики</h2>', 'home') + '<div class="w">' + MATH.map((l, i) => { const r = S.les[l.id], p = passed(S, l); return `<button class="les ${p ? 'done' : i == cur ? 'now' : ''}" data-a="les" data-i="${i}"${open(i) ? '' : ' disabled'}><span class="n">${i + 1}</span><b>${esc(l.t)}</b><em>${r ? num(r.best) + '%' : open(i) ? '' : 'закрыт'}</em></button>`; }).join('') + '<p class="note">Следующий урок открывается, когда верных ответов 8 из 10.</p></div>', null, 'home'); },
+  les(i) { const l = MATH[i]; L = { l, i, k: 0, d: l.d }; show(head('<span class="dim">Урок ' + (i + 1) + '</span>', 'dep') + `<div class="w"><h1>${esc(l.t)}</h1><ul class="rule">${l.r.map(x => `<li><span>${x}</span></li>`).join('')}</ul><div id="demo"></div><button class="go" data-a="start">${l.exam ? 'Начать экзамен' : 'Решать задания'}</button></div>`, null, 'dep'); demo(); },
+  rev() { const n = due().length, w = S.rev.length; show(`<div class="w" style="padding-top:26px"><h1>Повторная консультация</h1><p class="dim" style="margin:12px 0 22px">Задания, где ты ошиблась, возвращаются через 1, 3 и 7 дней. Решишь верно три раза — задание выписано.</p>${n ? `<button class="go" data-a="revgo">Повторить: ${n} ${wd(n, 'задание', 'задания', 'заданий')}</button>` : `<h2>На сегодня всё</h2><p class="dim">${w ? 'На наблюдении: ' + w + '. Ближайший приём ' + dstr(Math.min(...S.rev.map(r => r.d))) + '.' : 'Ошибок на повторение нет.'}</p>`}</div>`, 'rev'); },
+  me() { show(`<div class="w" style="padding-top:26px"><h1>Профиль</h1><p style="margin:12px 0 4px">Звание: <b>${rank(S)}</b></p><p class="dim">${(r => r ? `До звания «${r[1]}» осталось уроков: ${r[0] - count(S)}` : 'Это высшее звание отделения математики')(RANK.find(r => r[0] > count(S)))}</p>
+    <div class="sec"><h2>Последние занятия</h2>${logs(S)}</div><div class="sec"><h2>Кто видит результаты</h2><p class="dim" style="margin-bottom:14px">Брат видит твои уроки, проценты и темы с ошибками. Для входа у него свой код.</p><button class="go alt" data-a="code">Вход для брата</button></div>
+    ${DEMO ? `<div class="sec"><h2>Пробная версия</h2><p class="dim" style="margin-bottom:14px">Результаты хранятся только на этом устройстве.</p><button class="go alt" data-a="all">${all ? 'Вернуть замки на уроки' : 'Открыть все уроки для просмотра'}</button></div>` : ''}</div>`, 'me'); },
+  code() { show(head('<h2>Вход для брата</h2>', 'me') + `<form class="w" id="cf"><label for="pw">Код доступа</label><input id="pw" type="password" autocomplete="off"><p class="err" id="er" role="alert"></p><button class="go">Посмотреть результаты</button>${DEMO ? '<p class="note">Пробная версия: код 1111, показаны результаты с этого устройства.</p>' : ''}</form>`, null, 'me'); },
+};
+const logs = s => (s.log || []).length ? s.log.slice(-7).reverse().map(g => { const l = MATH.find(m => m.id == g.l); return `<div class="row"><span>${l ? esc(l.t) : 'Повторение ошибок'}<br><span class="dim">${dstr(g.d)}, ${Math.max(1, Math.round(num(g.t) / 60))} мин</span></span><b>${num(g.ok)} из ${num(g.n)}</b></div>`; }).join('') : '<p class="dim">Занятий ещё не было.</p>';
+const report = (list, i = 0) => { const p = list[i], s = p.state || fresh(); s.les = s.les || {}; const bad = {}; for (const g of s.log || []) if (g.e) for (const k in g.e) bad[k] = (bad[k] || 0) + num(g.e[k]);
+  const w = Object.entries(bad).map(([k, n]) => [MATH.find(l => l.id == k), n]).filter(x => x[0]).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  R = list; show(head('<h2>Результаты</h2>', 'me') + (list.length > 1 ? `<div class="w stack" style="padding-bottom:16px">${list.map((x, j) => j == i ? '' : `<button class="go alt" data-a="who" data-i="${j}">${esc(x.name)}</button>`).join('')}</div>` : '') + monitor(s, esc(p.name)) + `<div class="w"><div class="sec"><div class="row"><span>Последнее занятие</span><b>${dstr((s.log || []).slice(-1)[0]?.d)}</b></div><div class="row"><span>Ошибок на повторении</span><b>${(s.rev || []).length}</b></div></div>
+  <div class="sec"><h2>Где чаще ошибается</h2>${w.length ? w.map(([l, n]) => `<div class="row"><span>${esc(l.t)}</span><b>${n} ${wd(n, 'ошибка', 'ошибки', 'ошибок')}</b></div>`).join('') : '<p class="dim">Ошибок пока нет.</p>'}</div>
+  <div class="sec"><h2>Последние занятия</h2>${logs(s)}</div><div class="sec"><h2>Все уроки</h2>${MATH.map(l => { const r = s.les[l.id]; return `<div class="row"><span>${esc(l.t)}</span><b>${r ? num(r.best) + '%, ' + num(r.n) + ' ' + wd(num(r.n), 'попытка', 'попытки', 'попыток') : 'не начат'}</b></div>`; }).join('')}</div></div>`, null, 'me'); };
+
+let L = null, X = null, R = [];
+const demo = () => { if (!L.d) return; const [q, st] = L.d; $('demo').innerHTML = `<div class="demo"><p class="dim">Разбор</p><p class="ex">${q}</p>${L.k ? `<ol>${st.slice(0, L.k).map(x => `<li>${x}</li>`).join('')}</ol>` : ''}<button class="go alt" style="background:var(--bg)" data-a="step">${L.k < st.length ? (L.k ? 'Следующий шаг' : 'Показать первый шаг') : 'Ещё один пример'}</button></div>`; };
+const example = () => { const l = L.l, t = makeTask(l, Math.floor(Math.random() * l.g.length), 1 + Math.floor(Math.random() * 1e9)); L.d = [t.q, t.st ? t.st.map(s => s.t + '. ' + s.h) : t.ex]; L.k = 0; demo(); };
+
+const session = (l, q) => { X = { l, q, i: 0, ok: 0, e: {}, t0: Date.now() }; task(); };
+const build = l => { const out = [], seen = new Set(); for (let k = 0; out.length < (l.n || 10); k++) { let t, c = 0; do t = makeTask(l, k, 1 + Math.floor(Math.random() * 1e9)); while (seen.has(t.q) && ++c < 40); seen.add(t.q); out.push(t); } return out; };
+const task = () => { Object.assign(X, { v: '', s: 0, miss: false, got: [], fin: false }); draw(); };
+const parse = v => Number(v.replace('−', '-').replace(',', '.'));
+const draw = (fb = '') => { const t = X.q[X.i], big = !t.st && !t.op && t.q.replace(/<[^>]+>/g, '').length < 16, sp = t.st?.[X.s];
+  const done = t.st ? t.st.slice(0, X.got.length).map((s, j) => `<div class="st"><span>${s.t}</span><b class="${X.got[j] ? 'ok' : 'no'}">${fmt(s.a)}${s.u ? ' ' + s.u : ''}</b></div>`).join('') : '';
+  const pad = X.fin ? '' : t.op ? `<div class="op">${t.op.map((o, j) => `<button data-a="op" data-i="${j}">${o}</button>`).join('')}</div>` : `${sp ? `<p class="lab">${sp.t}</p>` : ''}<div class="ans" aria-live="polite"><span id="v">${X.v || '&nbsp;'}</span><small>${(sp ? sp.u : t.u) || ''}</small></div><div class="key">${['7', '8', '9', '⌫', '4', '5', '6', '−', '1', '2', '3', 'ok', '0', ','].map(k => k == 'ok' ? '<button class="go" data-a="ok">Готово</button>' : `<button data-a="k" data-i="${k}"${k == '⌫' ? ' aria-label="Стереть"' : k == '−' ? ' aria-label="Минус"' : k == ',' ? ' aria-label="Запятая" style="grid-column:span 2"' : ''}>${k}</button>`).join('')}</div>`;
+  show(head(`<div class="bar" role="progressbar" aria-label="Задание ${X.i + 1} из ${X.q.length}"><i style="width:${X.i / X.q.length * 100}%"></i></div><span class="dim">${X.i + 1} из ${X.q.length}</span>`, 'quit', I.x) + `<div class="w"><div class="q${big ? ' big' : ''}">${t.q}</div>${done}${fb && !X.fin ? fb : ''}${pad}${fb && X.fin ? fb : ''}</div>`, null, 'quit'); };
+const fbk = (ok, h, p) => `<div class="fb ${ok ? 'ok' : 'no'}" role="status"><h3>${h}</h3>${p.map(x => `<p>${x}</p>`).join('')}${X.fin ? `<button class="go" data-a="nxt">${X.i + 1 < X.q.length ? 'Следующее задание' : 'Посмотреть результат'}</button>` : ''}</div>`;
+const hap = ok => tg()?.HapticFeedback?.notificationOccurred(ok ? 'success' : 'error');
+const finish = () => { const t = X.q[X.i]; X.fin = true; if (!X.miss) X.ok++; else X.e[t.l] = (X.e[t.l] || 0) + 1; mark(t, !X.miss); };
+const mark = (t, ok) => { const j = S.rev.findIndex(r => r.l == t.l && r.k == t.k && r.s == t.s); if (j < 0) { if (!ok) S.rev.push({ l: t.l, k: t.k, s: t.s, b: 0, d: plus(1) }); } else if (!ok) Object.assign(S.rev[j], { b: 0, d: plus(1) }); else if (!X.l) { const r = S.rev[j]; r.b++; r.b > 2 ? S.rev.splice(j, 1) : r.d = plus([1, 3, 7][r.b]); } };
+const answer = o => { const t = X.q[X.i]; if (X.fin) return;
+  if (t.op) { const ok = t.op[o] === t.a; X.miss = !ok; hap(ok); finish(); return draw(fbk(ok, ok ? 'Верно' : 'Правильный ответ: ' + t.a, ok ? [] : t.ex)); }
+  const v = parse(X.v); if (!X.v || isNaN(v)) return; const want = t.st ? t.st[X.s] : t, ok = Math.abs(v - want.a) < 1e-7; hap(ok);
+  if (!ok) X.miss = true;
+  if (t.st) { X.got.push(ok); X.v = ''; X.s++; if (X.s == t.st.length) { finish(); return draw(fbk(!X.miss, X.miss ? 'Ошибка на шаге ' + (X.got.indexOf(false) + 1) : 'Всё решение верное', X.miss ? t.st.filter((s, j) => !X.got[j]).map(s => s.h) : [])); } return draw(ok ? '' : fbk(false, 'Здесь ошибка', [`Ты ответила ${fmt(v)}. ${want.h}`, 'Продолжай с правильным числом.'])); }
+  finish(); const tr = t.tr.find(x => Math.abs(x[0] - v) < 1e-7); draw(fbk(ok, ok ? 'Верно' : `Правильный ответ: ${fmt(t.a)}${t.u ? ' ' + t.u : ''}`, ok ? [] : [`Ты ответила ${fmt(v)}.${tr ? " " + tr[1] : ""}`, ...t.ex])); };
+const next = () => { if (++X.i < X.q.length) return task(); const n = X.q.length, p = Math.round(X.ok / n * 100), l = X.l, was = count(S), rk = rank(S);
+  if (l) { const r = S.les[l.id] = S.les[l.id] || { best: 0, n: 0 }; r.n++; r.best = Math.max(r.best, p); }
+  if (!S.days.includes(day())) S.days.push(day()); S.log.push({ l: l ? l.id : 'rev', d: day(), ok: X.ok, n, t: Math.min(7200, Math.round((Date.now() - X.t0) / 1000)), e: X.e }); save();
+  const pass = p >= 80, i = l ? MATH.indexOf(l) : -1, up = rank(S) != rk;
+  show(`<div class="w end"><b class="s">${X.ok} из ${n}</b><h2>${!l ? 'Консультация окончена' : pass ? (up ? 'Новое звание: ' + rank(S) : 'Урок сдан') : 'Нужно ещё одно занятие'}</h2><p class="dim">${!l ? 'Верные ответы вернутся позже, ошибки — завтра.' : pass ? (X.ok < n ? 'Ошибки придут на повторение завтра.' : 'Ни одной ошибки.') : `Для сдачи нужно ${Math.ceil(n * .8)} верных. Числа будут другие, правило то же.`}</p><div class="stack">${l ? pass ? (MATH[i + 1] ? `<button class="go" data-a="les" data-i="${i + 1}">Следующий урок</button>` : '') : `<button class="go" data-a="again">Решать ещё раз</button><button class="go alt" data-a="les" data-i="${i}">Посмотреть объяснение</button>` : ''}<button class="go alt" data-a="home">В медкарту</button></div></div>`, null, 'home'); };
+
+const A = { home: V.home, dep: V.dep, rev: V.rev, me: V.me, code: V.code, les: i => V.les(+i), step() { if (L.k < L.d[1].length) { L.k++; demo(); } else example(); }, start: () => session(L.l, build(L.l)), again: () => session(X.l, build(X.l)), revgo: () => session(null, due().slice(0, 15).map(r => makeTask(MATH.find(l => l.id == r.l), r.k, r.s))),
+  k(c) { if (c == '⌫') X.v = X.v.slice(0, -1); else if (c == '−') X.v = X.v[0] == '−' ? X.v.slice(1) : '−' + X.v; else if (X.v.length > 11 || c == ',' && X.v.includes(',')) return; else X.v += c == ',' && !/\d/.test(X.v) ? '0,' : c; $('v').textContent = X.v || '\u00a0'; },
+  ok: () => answer(), op: i => answer(+i), nxt: next, who: i => report(R, +i), all() { all = !all; V.me(); },
+  quit() { X.l ? A.les(MATH.indexOf(X.l)) : V.rev(); } };
+addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) A[b.dataset.a](b.dataset.i); });
+addEventListener('keydown', e => { if (!$('v')) { if (e.key == 'Enter' && X?.fin && document.activeElement == document.body && document.querySelector('[data-a=nxt]')) next(); return; } const k = { '.': ',', '-': '−', Backspace: '⌫' }[e.key] || e.key; if (/^[\d,−⌫]$/.test(k)) { A.k(k); e.preventDefault(); } else if (k == 'Enter' && document.activeElement?.dataset?.a != 'quit') { e.preventDefault(); answer(); } });
+addEventListener('submit', async e => { e.preventDefault(); const c = $('pw').value.trim(), er = $('er'), say = m => { if (er.isConnected) er.textContent = m; }; if (!c) return say('Введите код.');
+  if (DEMO) return c == '1111' ? report([{ name: 'Моя сестра', state: S }]) : say('Код не подходит.');
+  if (!API) return say('Таблица с результатами ещё не подключена.');
+  say('Проверяю…'); try { const r = await call('view', { code: c }); if (!er.isConnected) return; if (r.ok) r.list.length ? report(r.list) : say('Занятий ещё не было.'); else say(r.error == 'wait' ? 'Слишком много попыток. Подождите 10 минут.' : 'Код не подходит.'); } catch (x) { say('Нет связи. Проверьте интернет и попробуйте ещё раз.'); } });
+
+read(); V.home();
+let tries = 0; const boot = () => { const t = tg(); if (!t) { if (++tries < 25) setTimeout(boot, 200); return; } t.ready(); t.expand(); document.documentElement.dataset.theme = t.colorScheme; t.BackButton?.onClick(() => back && A[back]());
+  if (API) call('load', { initData: t.initData }).then(r => { if (r.ok && r.state && r.state.v == 1 && r.state.ts > S.ts) { S = r.state; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} if (document.querySelector('.mon')) V.home(); } else if (r.ok && S.ts) push(); }).catch(() => {}); }; boot();
+window.__med = { get X() { return X; } };
+}
+</script></body></html>
